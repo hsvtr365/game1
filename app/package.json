@@ -1,0 +1,43 @@
+{
+	"name": "vn-schedule-game-app",
+	"private": true,
+	"version": "0.1.0",
+	"type": "module",
+	"engines": {
+		"node": ">=22.22.2"
+	},
+	"scripts": {
+		"dev": "npm run copy:sql:wasm && vite dev",
+		"build": "npm run copy:sql:wasm && vite build",
+		"preview": "vite preview",
+		"prepare": "svelte-kit sync || echo ''",
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+		"copy:sql:wasm": "copyfiles -u 3 node_modules/sql.js/dist/sql-wasm.wasm static/assets",
+		"cap:sync": "npm run build && npx cap sync",
+		"cap:copy": "npm run build && npx cap copy",
+		"cap:open:android": "npx cap open android",
+		"cap:open:ios": "npx cap open ios"
+	},
+	"dependencies": {
+		"@capacitor-community/sqlite": "^8.1.0",
+		"@capacitor/android": "^8.3.1",
+		"@capacitor/cli": "^8.3.1",
+		"@capacitor/core": "^8.3.1",
+		"@capacitor/ios": "^8.3.1",
+		"@ionic/pwa-elements": "^3.4.0",
+		"jeep-sqlite": "^2.8.0",
+		"sql.js": "^1.14.1"
+	},
+	"devDependencies": {
+		"@sveltejs/adapter-static": "^3.0.10",
+		"@sveltejs/kit": "^2.57.1",
+		"@sveltejs/vite-plugin-svelte": "^7.0.0",
+		"@types/node": "^24.5.2",
+		"copyfiles": "^2.4.1",
+		"svelte": "^5.55.4",
+		"svelte-check": "^4.3.4",
+		"typescript": "^5.9.3",
+		"vite": "^8.0.8"
+	}
+}

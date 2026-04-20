@@ -1,0 +1,31 @@
+# Root
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+!.env.test
+*.pem
+*.key
+*.p12
+*.jks
+
+# External reference clones
+template/
+
+# App workspace
+app/node_modules/
+app/.svelte-kit/
+app/build/
+app/.output/
+app/.vercel/
+app/.netlify/
+app/.wrangler/
+app/capacitor.config.ts.timestamp-*
+app/vite.config.js.timestamp-*
+app/vite.config.ts.timestamp-*

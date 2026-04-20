@@ -1,0 +1,34 @@
+:root {
+	color-scheme: dark;
+	font-family:
+		'Noto Sans KR',
+		'Malgun Gothic',
+		'Segoe UI',
+		sans-serif;
+	background:
+		radial-gradient(circle at top, rgba(255, 214, 170, 0.12) 0%, transparent 28%),
+		linear-gradient(180deg, #130f18 0%, #09080d 100%);
+	color: #fff7ec;
+}
+
+html,
+body {
+	margin: 0;
+	min-height: 100%;
+}
+
+body {
+	min-height: 100vh;
+	background: transparent;
+}
+
+button,
+input,
+textarea,
+select {
+	font: inherit;
+}
+
+* {
+	box-sizing: border-box;
+}
