@@ -55,8 +55,11 @@
 	.title-shell {
 		position: relative;
 		min-height: 100vh;
+		width: 100%;
+		max-width: 100vw;
+		overflow: hidden;
 		display: grid;
-		grid-template-columns: minmax(0, 1.2fr) minmax(320px, 380px);
+		grid-template-columns: minmax(0, 1.2fr) minmax(0, 380px);
 		align-items: stretch;
 		padding: clamp(1rem, 2vw, 2rem);
 		gap: clamp(1rem, 2vw, 2rem);
@@ -100,7 +103,7 @@
 		position: absolute;
 		left: clamp(1.4rem, 4vw, 4rem);
 		bottom: clamp(1.4rem, 5vw, 4rem);
-		max-width: min(48rem, 70vw);
+		max-width: min(48rem, calc(100vw - 2rem));
 		color: #fff9f0;
 	}
 
@@ -163,6 +166,8 @@
 		display: grid;
 		gap: 0.75rem;
 		padding: 1rem;
+		width: 100%;
+		min-width: 0;
 		border-radius: 28px;
 		border: 1px solid rgba(255, 255, 255, 0.1);
 		background: rgba(12, 11, 18, 0.74);
@@ -178,6 +183,8 @@
 		cursor: pointer;
 		text-align: left;
 		font: inherit;
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 
 	button.primary {
@@ -203,10 +210,40 @@
 		.title-copy {
 			position: static;
 			padding: 1.5rem;
+			max-width: 100%;
 		}
 
 		.title-art-frame {
 			min-height: 48vh;
+		}
+	}
+
+	@media (max-width: 560px) {
+		.title-shell {
+			padding: 0.75rem;
+			gap: 0.75rem;
+		}
+
+		.title-art-frame {
+			min-height: 42vh;
+			border-radius: 24px;
+		}
+
+		.title-copy {
+			padding: 1rem 0.5rem;
+		}
+
+		.meta-grid {
+			grid-template-columns: 1fr;
+		}
+
+		.menu {
+			padding: 0.75rem;
+			border-radius: 22px;
+		}
+
+		button {
+			padding: 0.85rem 0.9rem;
 		}
 	}
 </style>

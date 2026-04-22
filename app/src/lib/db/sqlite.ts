@@ -41,15 +41,22 @@ export function getPlatform(): string {
 async function ensureWebElements(): Promise<void> {
 	if (!browser || getPlatform() !== 'web') return;
 
-	const { applyPolyfills, defineCustomElements } = await import('jeep-sqlite/loader');
-	const { defineCustomElements: definePwaElements } = await import('@ionic/pwa-elements/loader');
+	const { defineCustomElements: defineJeepSqlite } = await import('jeep-sqlite/loader');
+	const { applyPolyfills, defineCustomElements: definePwaElements } = await import('@ionic/pwa-elements/loader');
 
 	await applyPolyfills();
 	definePwaElements(window);
-	defineCustomElements(window);
+	defineJeepSqlite(window);
 
-	if (!document.querySelector('jeep-sqlite')) {
-		document.body.appendChild(document.createElement('jeep-sqlite'));
+	const existingElement = document.querySelector('jeep-sqlite');
+	const jeepSqlite = existingElement ?? document.createElement('jeep-sqlite');
+
+	if (!jeepSqlite.getAttribute('wasmpath')) {
+		jeepSqlite.setAttribute('wasmpath', '/assets');
+	}
+
+	if (!existingElement) {
+		document.body.appendChild(jeepSqlite);
 	}
 
 	await customElements.whenDefined('jeep-sqlite');

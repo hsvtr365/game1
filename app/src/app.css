@@ -1,5 +1,6 @@
 :root {
 	color-scheme: dark;
+	font-size: calc(16px * var(--vn-ui-scale, 1));
 	font-family:
 		'Noto Sans KR',
 		'Malgun Gothic',
@@ -15,11 +16,14 @@ html,
 body {
 	margin: 0;
 	min-height: 100%;
+	width: 100%;
+	overflow-x: hidden;
 }
 
 body {
 	min-height: 100vh;
 	background: transparent;
+	font-size: 1rem;
 }
 
 button,
@@ -31,4 +35,11 @@ select {
 
 * {
 	box-sizing: border-box;
+}
+
+img,
+video,
+canvas,
+svg {
+	max-width: 100%;
 }

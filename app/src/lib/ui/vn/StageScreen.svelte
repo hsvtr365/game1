@@ -67,11 +67,14 @@
 <style>
 	.stage-shell {
 		position: relative;
+		width: 100%;
+		max-width: 100%;
 		min-height: 100vh;
+		min-height: 100svh;
 		padding: calc(var(--safe-area) + 0.9rem);
 		padding-bottom: calc(var(--safe-area) + 1.35rem);
-		transform: scale(var(--ui-scale));
-		transform-origin: top center;
+		overflow: hidden;
+		font-size: 1rem;
 	}
 
 	.backdrop-layer,
@@ -113,12 +116,15 @@
 		justify-content: space-between;
 		gap: 1rem;
 		align-items: flex-start;
+		width: 100%;
+		min-width: 0;
 	}
 
 	.hud-group {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.55rem;
+		min-width: 0;
 	}
 
 	.hud-button {
@@ -137,6 +143,7 @@
 		gap: 0.6rem;
 		justify-content: flex-end;
 		max-width: 38rem;
+		min-width: 0;
 	}
 
 	.hud-meta span {
@@ -146,20 +153,28 @@
 		border: 1px solid rgba(255, 255, 255, 0.08);
 		color: rgba(255, 246, 234, 0.82);
 		font-size: 0.88rem;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.stage-plate {
 		position: relative;
 		z-index: 1;
 		min-height: calc(100vh - 15rem);
+		min-height: calc(100svh - 15rem);
 		display: flex;
 		align-items: flex-end;
 		justify-content: center;
 		padding: 1rem 1rem 15rem;
+		min-width: 0;
 	}
 
 	.standing-art {
 		max-height: min(74vh, 980px);
+		max-height: min(74svh, 980px);
+		max-width: min(82vw, 680px);
 		width: auto;
 		object-fit: contain;
 		filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.45));
@@ -192,11 +207,12 @@
 
 	.overlay-layer {
 		position: absolute;
-		inset: auto 0 13.6rem 0;
+		inset: auto var(--safe-area) 13.6rem var(--safe-area);
 		z-index: 3;
 		display: flex;
 		justify-content: center;
 		pointer-events: none;
+		min-width: 0;
 	}
 
 	.overlay-layer :global(*) {
@@ -210,6 +226,7 @@
 		bottom: 0;
 		z-index: 4;
 		padding: 0 var(--safe-area) var(--safe-area);
+		min-width: 0;
 	}
 
 	@media (max-width: 900px) {
@@ -223,11 +240,39 @@
 
 		.stage-plate {
 			min-height: calc(100vh - 18rem);
+			min-height: calc(100svh - 18rem);
 			padding-bottom: 16rem;
 		}
 
 		.focus-tag {
 			bottom: 16rem;
+		}
+	}
+
+	@media (max-width: 560px) {
+		.stage-shell {
+			padding: calc(var(--safe-area) + 0.55rem);
+			padding-bottom: calc(var(--safe-area) + 0.8rem);
+		}
+
+		.hud {
+			gap: 0.65rem;
+		}
+
+		.hud-button {
+			padding: 0.62rem 0.82rem;
+		}
+
+		.hud-meta span {
+			max-width: calc(100vw - (var(--safe-area) * 2) - 1.5rem);
+		}
+
+		.stage-plate {
+			padding-inline: 0;
+		}
+
+		.overlay-layer {
+			bottom: 14.2rem;
 		}
 	}
 </style>

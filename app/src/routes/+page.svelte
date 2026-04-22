@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { dev } from '$app/environment';
+	import { browser, dev } from '$app/environment';
 	import { onMount } from 'svelte';
 	import {
 		clearAllSaves,
@@ -597,6 +597,14 @@
 	$: visibleCharacters = getVisibleCharacterCards(gameState);
 	$: debugSnapshot = getDebugSnapshot(gameState);
 	$: metrics = getUiMetrics(preferences);
+	$: if (browser) {
+		const rootStyle = document.documentElement.style;
+		rootStyle.setProperty('--vn-ui-scale', String(metrics.uiScale));
+		rootStyle.setProperty('--vn-body-scale', String(metrics.bodyScale));
+		rootStyle.setProperty('--vn-name-scale', String(metrics.nameScale));
+		rootStyle.setProperty('--vn-dialogue-opacity', String(metrics.dialogueOpacity));
+		rootStyle.setProperty('--vn-safe-area', `${metrics.safeAreaPadding}px`);
+	}
 	$: autosaveSlot = saveSlots.find((slot) => slot.slot === 'autosave');
 	$: hasContinue = Boolean(autosaveSlot && !autosaveSlot.empty);
 	$: gallerySections = buildGallerySections(galleryProgress);

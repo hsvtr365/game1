@@ -72,7 +72,8 @@
 
 <style>
 	.choice-shell {
-		width: min(820px, calc(100vw - 2rem));
+		width: min(820px, 100%);
+		max-width: calc(100vw - 1rem);
 		border-radius: 24px;
 		padding: 1rem;
 		background: rgba(11, 9, 17, 0.72);

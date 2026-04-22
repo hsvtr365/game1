@@ -41,7 +41,8 @@
 
 <style>
 	.dialogue-shell {
-		width: min(1100px, calc(100vw - 2rem));
+		width: min(1100px, 100%);
+		max-width: calc(100vw - 1rem);
 		margin: 0 auto;
 	}
 
