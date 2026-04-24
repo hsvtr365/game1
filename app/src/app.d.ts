@@ -10,4 +10,9 @@ declare global {
 	}
 }
 
+declare module '*.rpy?raw' {
+	const content: string;
+	export default content;
+}
+
 export {};

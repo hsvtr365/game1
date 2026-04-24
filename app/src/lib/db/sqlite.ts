@@ -127,14 +127,32 @@ function buildSummary(slot: SaveSlotId, payload: SaveData, updatedAt: string): S
 		updatedAt,
 		checkpoint: payload.autosave_checkpoint,
 		summary: payload.ending
-			? `${DAY_LABELS[payload.current_day]} ${SLOT_LABELS[payload.current_slot]} / 엔딩 ${payload.ending}`
-			: `${DAY_LABELS[payload.current_day]} ${SLOT_LABELS[payload.current_slot]} / 소지금 ${payload.money}원 / 예약 ${pendingAppointments}건`,
+			? `${payload.current_week}주차 ${DAY_LABELS[payload.current_day]} ${SLOT_LABELS[payload.current_slot]} / 엔딩 ${payload.ending}`
+			: `${payload.current_week}주차 ${DAY_LABELS[payload.current_day]} ${SLOT_LABELS[payload.current_slot]} / 소지금 ${payload.money}원 / 예약 ${pendingAppointments}건`,
 		dayLabel: DAY_LABELS[payload.current_day],
 		slotLabel: SLOT_LABELS[payload.current_slot],
 		money: payload.money,
 		pendingAppointments,
 		ending: payload.ending,
 		screenKind: payload.screen.kind
+	};
+}
+
+function normalizeSaveData(payload: SaveData): SaveData {
+	const raw = payload as SaveData & { current_week?: number };
+	const currentWeek = raw.current_week ?? 1;
+
+	return {
+		...payload,
+		current_week: currentWeek,
+		active_appointments: payload.active_appointments.map((appointment) => ({
+			...appointment,
+			week: appointment.week ?? currentWeek
+		})),
+		dialogue_log: payload.dialogue_log.map((entry) => ({
+			...entry,
+			week: entry.week ?? currentWeek
+		}))
 	};
 }
 
@@ -200,7 +218,7 @@ export async function loadSaveSlot(slot: SaveSlotId): Promise<SaveData | null> {
 		return null;
 	}
 
-	return JSON.parse(String(row.payload)) as SaveData;
+	return normalizeSaveData(JSON.parse(String(row.payload)) as SaveData);
 }
 
 export async function loadAutosave(): Promise<SaveData | null> {
@@ -252,7 +270,7 @@ export async function listSaveSlots(): Promise<SaveSlotSummary[]> {
 
 	for (const row of result.values ?? []) {
 		const slot = String(row.slot) as SaveSlotId;
-		const payload = JSON.parse(String(row.payload)) as SaveData;
+		const payload = normalizeSaveData(JSON.parse(String(row.payload)) as SaveData);
 		summaries.set(slot, buildSummary(slot, payload, String(row.updated_at)));
 	}
 

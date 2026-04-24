@@ -1,5 +1,6 @@
 import { CHARACTER_EVENTS, ENDING_COPY } from '$lib/game/data';
 import type { CharacterId, SaveData } from '$lib/game/types';
+import { getCharacterProfilePath } from './character-assets';
 import type { GalleryProgress, GallerySectionView } from './types';
 
 const STORAGE_KEY = 'vn_gallery_progress_v1';
@@ -40,7 +41,7 @@ const GALLERY_CATALOG = {
 		title: `${characterId.toUpperCase()} 프로필`,
 		description: `${characterId.toUpperCase()}의 성향과 진행 메모.`,
 		meta: '프로필',
-		assetPath: `/assets/gallery/profiles/${characterId}.webp`
+		assetPath: getCharacterProfilePath(characterId)
 	}))
 };
 

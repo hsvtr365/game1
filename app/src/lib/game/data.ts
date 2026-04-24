@@ -226,6 +226,7 @@ export const CHARACTER_EVENTS: EventDefinition[] = Object.entries(DAY_EVENT_COPY
 	([characterId, events]) =>
 		events.map((event, index) => {
 			const day = WEEKDAYS[index];
+			const scriptLabel = `${characterId}_${day}`;
 
 			return {
 				event_id: `${characterId}_${day}`,
@@ -233,12 +234,13 @@ export const CHARACTER_EVENTS: EventDefinition[] = Object.entries(DAY_EVENT_COPY
 				available_days: [day],
 				available_slots: ['lunch', 'afterschool'],
 				required_flags: [],
-				blocked_flags: [`seen_${characterId}_${day}`],
+				blocked_flags: [`seen_w{week}_${characterId}_${day}`],
 				title: event.title,
 				body: event.body,
 				ask_day_affection: event.ask_day_affection,
 				ask_day_trust: event.ask_day_trust,
-				next_flags: [`seen_${characterId}_${day}`]
+				scriptLabel,
+				next_flags: [`seen_w{week}_${characterId}_${day}`]
 			};
 		})
 );

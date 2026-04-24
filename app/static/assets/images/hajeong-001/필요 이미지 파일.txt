@@ -1,0 +1,36 @@
+[이하정 에피소드 1 & 2 필요 이미지 리스트]
+
+1. 캐릭터 스프라이트 (hajeong-001)
+
+[세미포멀 (semiformal) - 베이지 마이/셔츠]
+- 하정_세미포멀_안경_평온 (hajeong-001_semiformal_0_calm.png)
+- 하정_세미포멀_안경_수줍음 (hajeong-001_semiformal_0_shy.png)
+- 하정_세미포멀_안경_진지 (hajeong-001_semiformal_0_serious.png)
+- 하정_세미포멀_안경_밝음 (hajeong-001_semiformal_0_bright.png)
+- 하정_세미포멀_안경_불만 (hajeong-001_semiformal_0_doubt.png)
+- 하정_세미포멀_안경_화남 (hajeong-001_semiformal_0_angry.png)
+- 하정_세미포멀_안경미착용_수줍음 (hajeong-001_semiformal_1_shy.png)
+
+[스웨트팬츠 (sweatpants) - 일상복]
+- 하정_스웨트팬츠_안경_평온 (hajeong-001_sweatpants_0_calm.png)
+- 하정_스웨트팬츠_안경_수줍음 (hajeong-001_sweatpants_0_shy.png)
+- 하정_스웨트팬츠_안경_진지 (hajeong-001_sweatpants_0_serious.png)
+- 하정_스웨트팬츠_안경_밝음 (hajeong-001_sweatpants_0_bright.png)
+- 하정_스웨트팬츠_안경_불만 (hajeong-001_sweatpants_0_doubt.png)
+- 하정_스웨트팬츠_안경_화남 (hajeong-001_sweatpants_0_angry.png)
+- 하정_스웨트팬츠_안경_스마일 (hajeong-001_sweatpants_0_smile.png)
+- 하정_스웨트팬츠_안경미착용_수줍음 (hajeong-001_sweatpants_1_shy.png)
+- 하정_스웨트팬츠_안경미착용_평온 (hajeong-001_sweatpants_1_calm.png)
+
+2. 배경 이미지 (backgrounds)
+- 아파트 복도 (corridor_01.png)
+- user의 방 내부 (back_room_full_of_luggage_01.png)
+- 하정의 부엌 (kitchen_001.png)
+- 하정의 거실 (living_room_day.png)
+
+3. 프로필 이미지
+- 하정 프로필 (hajeong-001_profile.png)
+
+4. 이벤트 사진 (photos)
+- 화장실 셀카 (hajeong-001_photo_001.png)
+- 복근 상의 탈의 셀카 (hajeong-001_photo_002.png)

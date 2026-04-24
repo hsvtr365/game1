@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { browser, dev } from '$app/environment';
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import {
 		clearAllSaves,
 		deleteSaveSlot,
@@ -16,6 +16,7 @@
 	} from '$lib/db/sqlite';
 	import { CHARACTER_PROFILES } from '$lib/game/data';
 	import {
+		advanceDialogueScript,
 		advanceAfterResult,
 		createInitialGameState,
 		enterDialogue,
@@ -24,6 +25,7 @@
 		getDebugSnapshot,
 		getDialogueChoices,
 		getDialogueEvent,
+		getDialogueScriptState,
 		getExpressionLabel,
 		getSlotActions,
 		getVisibleAppointments,
@@ -33,7 +35,8 @@
 		resolveDialogueChoice,
 		resolveSlotAction,
 		restartGame,
-		toggleSkipSeen
+		toggleSkipSeen,
+		type DialogueAudioCommand
 	} from '$lib/game/engine';
 	import type { CharacterId, DialogueChoiceId, SaveData, SlotAction } from '$lib/game/types';
 	import ConfirmModal from '$lib/ui/vn/ConfirmModal.svelte';
@@ -51,6 +54,7 @@
 	import StageScreen from '$lib/ui/vn/StageScreen.svelte';
 	import TitleScreen from '$lib/ui/vn/TitleScreen.svelte';
 	import UtilityHub from '$lib/ui/vn/UtilityHub.svelte';
+	import { getCharacterAppearance } from '$lib/ui/vn/character-assets';
 	import { buildGallerySections, clearGalleryProgress, deriveGalleryUnlocks, loadGalleryProgress, mergeGalleryProgress, saveGalleryProgress } from '$lib/ui/vn/gallery';
 	import { DEFAULT_UI_PREFERENCES, getUiMetrics, loadUiPreferences, saveUiPreferences } from '$lib/ui/vn/preferences';
 	import type { ChoiceCard, ChoiceGroup, CreditLine, EndingAction, EndingViewModel, ShopCard, UiPreferences } from '$lib/ui/vn/types';
@@ -73,6 +77,7 @@
 		| 'confirm-exit';
 
 	const APP_VERSION = '0.1.0';
+	const NOTICE_DURATION_MS = 3200;
 
 	const SHOP_CARDS: ShopCard[] = [
 		{
@@ -134,18 +139,192 @@
 	let busy = false;
 	let errorMessage = '';
 	let infoMessage = '초기화 중';
+	let noticeMessage = '';
 	let preferences: UiPreferences = DEFAULT_UI_PREFERENCES;
 	let saveSlots: SaveSlotSummary[] = [];
 	let galleryProgress = { unlocked: ['music_title'] };
 	let condensedResult = false;
 	let lastFocusCharacter: CharacterId | null = null;
+	let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+	let pauseTimer: ReturnType<typeof setTimeout> | null = null;
+	let scheduledPauseKey = '';
+	let playedAudioCommandKeys = new Set<string>();
+	let bgmAudio: HTMLAudioElement | null = null;
+	let bgmSource = '';
 
 	function isChoiceScreen(state: SaveData): boolean {
 		return ['slot', 'dialogue', 'cancel'].includes(state.screen.kind);
 	}
 
-	function setInfo(message: string) {
+	function clearNotice() {
+		noticeMessage = '';
+		if (noticeTimer) {
+			clearTimeout(noticeTimer);
+			noticeTimer = null;
+		}
+	}
+
+	function showNotice(message: string) {
+		clearNotice();
+		noticeMessage = message;
+
+		if (!browser) return;
+
+		noticeTimer = setTimeout(() => {
+			noticeMessage = '';
+			noticeTimer = null;
+		}, NOTICE_DURATION_MS);
+	}
+
+	function clearPauseTimer() {
+		if (pauseTimer) {
+			clearTimeout(pauseTimer);
+		}
+		pauseTimer = null;
+		scheduledPauseKey = '';
+	}
+
+	function fadeAudio(audio: HTMLAudioElement, from: number, to: number, durationSeconds: number, onDone?: () => void) {
+		if (!browser || durationSeconds <= 0) {
+			audio.volume = to;
+			onDone?.();
+			return;
+		}
+
+		const startedAt = performance.now();
+		const durationMs = durationSeconds * 1000;
+
+		function step(now: number) {
+			const progress = Math.min(1, (now - startedAt) / durationMs);
+			audio.volume = from + (to - from) * progress;
+			if (progress < 1) {
+				requestAnimationFrame(step);
+				return;
+			}
+			onDone?.();
+		}
+
+		requestAnimationFrame(step);
+	}
+
+	function stopBgm(fadeout: number | null = null) {
+		if (!bgmAudio) return;
+		const audio = bgmAudio;
+		bgmAudio = null;
+		bgmSource = '';
+		fadeAudio(audio, audio.volume, 0, fadeout ?? 0, () => {
+			audio.pause();
+			audio.currentTime = 0;
+		});
+	}
+
+	function resetScriptRuntimeEffects(options: { stopAudio?: boolean } = {}) {
+		clearPauseTimer();
+		playedAudioCommandKeys = new Set<string>();
+		if (options.stopAudio) {
+			stopBgm();
+		}
+	}
+
+	function getAudioVolume(volume: number | null): number {
+		const masterVolume = Math.max(0, Math.min(1, preferences.audio.masterVolume / 100));
+		return Math.max(0, Math.min(1, masterVolume * (volume ?? 1)));
+	}
+
+	function resolveAudioPath(source: string): string {
+		if (source.startsWith('/')) return source;
+		if (source.startsWith('audio/')) return `/assets/${source}`;
+		if (source.includes('/')) return `/assets/${source}`;
+		return `/assets/audio/${source}`;
+	}
+
+	function playOneShotAudio(source: string, volume: number | null) {
+		if (!browser || !preferences.audio.sfxEnabled) return;
+
+		const audio = new Audio(resolveAudioPath(source));
+		audio.volume = getAudioVolume(volume);
+		audio.play().catch(() => undefined);
+	}
+
+	function playMusic(command: Extract<DialogueAudioCommand['line'], { kind: 'audio' }>) {
+		if (!browser || !preferences.audio.bgmEnabled) return;
+
+		const source = resolveAudioPath(command.sources[0]);
+		if (command.ifChanged && bgmAudio && bgmSource === source) return;
+
+		if (command.action === 'queue' && bgmAudio) {
+			bgmAudio.onended = () => playMusic({ ...command, action: 'play' });
+			return;
+		}
+
+		stopBgm(command.fadeout);
+		const audio = new Audio(source);
+		audio.loop = command.loop ?? true;
+		const targetVolume = getAudioVolume(command.volume);
+		audio.volume = command.fadein ? 0 : targetVolume;
+		audio.play().catch(() => undefined);
+		if (command.fadein) {
+			fadeAudio(audio, 0, targetVolume, command.fadein);
+		}
+		bgmAudio = audio;
+		bgmSource = source;
+	}
+
+	function applyAudioCommand(command: DialogueAudioCommand, key: string) {
+		if (playedAudioCommandKeys.has(key)) return;
+		playedAudioCommandKeys.add(key);
+
+		const line = command.line;
+		if (line.kind === 'audioStop') {
+			if (line.channel === 'music') {
+				stopBgm(line.fadeout);
+			}
+			return;
+		}
+
+		if (line.channel === 'music') {
+			playMusic(line);
+			return;
+		}
+
+		for (const source of line.sources) {
+			playOneShotAudio(source, line.volume);
+		}
+	}
+
+	function syncScriptAudio(commands: DialogueAudioCommand[]) {
+		if (!browser || gameState.screen.kind !== 'dialogue') return;
+
+		for (const command of commands) {
+			const key = `w${gameState.current_week}:${gameState.current_day}:${gameState.current_slot}:${gameState.screen.eventId}:${command.index}`;
+			applyAudioCommand(command, key);
+		}
+	}
+
+	function syncPauseTimer() {
+		if (!browser || gameState.screen.kind !== 'dialogue' || !dialogueScriptState?.pause) {
+			clearPauseTimer();
+			return;
+		}
+
+		const pause = dialogueScriptState.pause;
+		const key = `w${gameState.current_week}:${gameState.current_day}:${gameState.current_slot}:${gameState.screen.eventId}:${gameState.screen.lineIndex ?? 0}`;
+		if (pause.duration === null || scheduledPauseKey === key) return;
+
+		clearPauseTimer();
+		scheduledPauseKey = key;
+		pauseTimer = setTimeout(() => {
+			pauseTimer = null;
+			scheduledPauseKey = '';
+			void handleDialogueScriptAdvance();
+		}, pause.duration * 1000);
+	}
+
+	function setInfo(message: string, options?: { notice?: boolean }) {
 		infoMessage = message;
+		if (options?.notice ?? true) {
+			showNotice(message);
+		}
 	}
 
 	async function syncFullscreenPreference(enabled: boolean) {
@@ -199,10 +378,10 @@
 			if (autosave) {
 				gameState = autosave;
 				syncGallery(autosave);
-				setInfo(`최근 자동 저장: ${getCurrentMomentLabel(autosave)}`);
+				setInfo(`최근 자동 저장: ${getCurrentMomentLabel(autosave)}`, { notice: false });
 			} else {
 				gameState = createInitialGameState();
-				setInfo('새 게임을 시작할 수 있다.');
+				setInfo('새 게임을 시작할 수 있다.', { notice: false });
 			}
 
 			await refreshSaveSlots();
@@ -214,6 +393,11 @@
 		}
 	});
 
+	onDestroy(() => {
+		clearNotice();
+		resetScriptRuntimeEffects({ stopAudio: true });
+	});
+
 	async function handleNewGame() {
 		errorMessage = '';
 		overlayView = null;
@@ -221,6 +405,7 @@
 		lastFocusCharacter = null;
 		const fresh = restartGame();
 		gameState = fresh;
+		resetScriptRuntimeEffects({ stopAudio: true });
 		syncGallery(fresh);
 
 		if (preferences.data.autosaveEnabled) {
@@ -241,6 +426,7 @@
 		}
 
 		gameState = autosave;
+		resetScriptRuntimeEffects({ stopAudio: true });
 		syncGallery(autosave);
 		appMode = 'play';
 		overlayView = null;
@@ -258,6 +444,7 @@
 			}
 
 			gameState = loaded;
+			resetScriptRuntimeEffects({ stopAudio: true });
 			syncGallery(loaded);
 			appMode = 'play';
 			overlayView = null;
@@ -310,6 +497,7 @@
 			clearGalleryProgress();
 			galleryProgress = { unlocked: ['music_title'] };
 			gameState = createInitialGameState();
+			resetScriptRuntimeEffects({ stopAudio: true });
 			appMode = 'title';
 			overlayView = null;
 			await refreshSaveSlots();
@@ -332,6 +520,7 @@
 
 		overlayView = null;
 		appMode = 'title';
+		resetScriptRuntimeEffects({ stopAudio: true });
 		setInfo('타이틀로 돌아왔다.');
 	}
 
@@ -422,6 +611,20 @@
 		errorMessage = '';
 		condensedResult = false;
 		await commitState(advanceAfterResult(gameState));
+	}
+
+	async function handleDialogueScriptAdvance() {
+		errorMessage = '';
+		await commitState(advanceDialogueScript(gameState));
+	}
+
+	async function handleSceneAdvance() {
+		if (gameState.screen.kind === 'dialogue') {
+			await handleDialogueScriptAdvance();
+			return;
+		}
+
+		await handleAdvance();
 	}
 
 	async function handleBackFromCancel() {
@@ -530,11 +733,33 @@
 		if (gameState.screen.kind === 'dialogue' && dialogueEvent) {
 			const profile = CHARACTER_PROFILES[gameState.screen.characterId];
 			const expression = getExpressionLabel(gameState.characters[gameState.screen.characterId].expression_stage);
+			const scriptLine = dialogueScriptState?.line;
+			const pauseLine = dialogueScriptState?.pause;
+			if (scriptLine) {
+				return {
+					speaker:
+						scriptLine.speaker === 'narrator' ? 'Narrator' : CHARACTER_PROFILES[scriptLine.speaker].name,
+					kicker: `${profile.archetype} / ${expression}`,
+					title: dialogueEvent.title,
+					body: scriptLine.text,
+					showContinue: true
+				};
+			}
+			if (pauseLine) {
+				return {
+					speaker: 'Narrator',
+					kicker: `${profile.archetype} / ${expression}`,
+					title: dialogueEvent.title,
+					body: pauseLine.duration === null ? '...' : '시간이 흐른다.',
+					showContinue: pauseLine.duration === null
+				};
+			}
+
 			return {
 				speaker: profile.name,
 				kicker: `${profile.archetype} / ${expression}`,
 				title: dialogueEvent.title,
-				body: dialogueEvent.body,
+				body: '대화를 이어갈 행동을 고른다.',
 				showContinue: false
 			};
 		}
@@ -571,17 +796,19 @@
 		};
 	}
 
-	function getBackgroundPath(state: SaveData): string {
+	function getBackgroundPath(state: SaveData, sceneOverride?: string | null): string {
+		if (sceneOverride) {
+			if (sceneOverride === 'black') return '';
+			if (sceneOverride.startsWith('/')) return sceneOverride;
+			const filename = /\.(png|jpe?g|webp)$/i.test(sceneOverride) ? sceneOverride : `${sceneOverride}.png`;
+			return `/assets/back/${filename}`;
+		}
+
 		if (state.screen.kind === 'ending') {
 			return `/assets/backgrounds/endings/${state.screen.ending}.webp`;
 		}
 
 		return `/assets/backgrounds/${state.current_day}-${state.current_slot}.webp`;
-	}
-
-	function getStandingPath(characterId: CharacterId | null): string | null {
-		if (!characterId) return null;
-		return `/assets/standing/${characterId}/stage-${gameState.characters[characterId].expression_stage}.png`;
 	}
 
 	function formatSlotSummary(slot: SaveSlotSummary | undefined) {
@@ -608,6 +835,11 @@
 	$: autosaveSlot = saveSlots.find((slot) => slot.slot === 'autosave');
 	$: hasContinue = Boolean(autosaveSlot && !autosaveSlot.empty);
 	$: gallerySections = buildGallerySections(galleryProgress);
+	$: dialogueScriptState = getDialogueScriptState(gameState);
+	$: if (browser) {
+		syncScriptAudio(dialogueScriptState?.audioCommands ?? []);
+		syncPauseTimer();
+	}
 	$: currentScene = getSceneBody();
 	$: focusCharacterId =
 		gameState.screen.kind === 'dialogue' || gameState.screen.kind === 'cancel'
@@ -615,8 +847,15 @@
 			: lastFocusCharacter;
 	$: focusProfile = focusCharacterId ? CHARACTER_PROFILES[focusCharacterId] : null;
 	$: focusExpression = focusCharacterId ? getExpressionLabel(gameState.characters[focusCharacterId].expression_stage) : '';
-	$: backgroundPath = getBackgroundPath(gameState);
-	$: standingPath = getStandingPath(focusCharacterId);
+	$: backgroundPath = getBackgroundPath(gameState, dialogueScriptState?.scene);
+	$: blackout = dialogueScriptState?.scene === 'black';
+	$: visibleCharacterId =
+		gameState.screen.kind === 'dialogue' ? (dialogueScriptState?.visibleCharacterId ?? null) : focusCharacterId;
+	$: visibleProfile = visibleCharacterId ? CHARACTER_PROFILES[visibleCharacterId] : focusProfile;
+	$: visibleExpression = visibleCharacterId ? getExpressionLabel(gameState.characters[visibleCharacterId].expression_stage) : focusExpression;
+	$: characterAppearance = visibleCharacterId
+		? getCharacterAppearance(visibleCharacterId, gameState, dialogueScriptState?.show)
+		: null;
 	$: pendingAppointments = visibleAppointments.filter((appointment) => appointment.status === 'planned').length;
 	$: slotChoiceCards = slotActions.map<ChoiceCard>((action) => ({
 		id: action.id,
@@ -679,9 +918,11 @@
 		{pendingAppointments}
 		autosaveMessage={preferences.data.autosaveEnabled ? infoMessage : '오토세이브 꺼짐'}
 		{backgroundPath}
-		{standingPath}
-		focusName={focusProfile?.name ?? ''}
-		focusExpression={focusExpression}
+		{blackout}
+		transitionName={dialogueScriptState?.transition ?? null}
+		{characterAppearance}
+		focusName={visibleProfile?.name ?? ''}
+		focusExpression={visibleExpression}
 		aspectPolicy={preferences.display.aspectPolicy}
 		uiScale={metrics.uiScale}
 		safeAreaPadding={metrics.safeAreaPadding}
@@ -704,7 +945,7 @@
 						}
 					}}
 				/>
-			{:else if gameState.screen.kind === 'dialogue'}
+			{:else if gameState.screen.kind === 'dialogue' && dialogueChoiceCards.length > 0}
 				<ChoiceOverlay
 					title="대화 선택"
 					subtitle="대화 하나당 1~2개의 선택만 허용하는 구조를 유지한다."
@@ -733,11 +974,11 @@
 				title={currentScene.title}
 				body={currentScene.body}
 				showContinue={currentScene.showContinue}
-				continueLabel="다음 슬롯으로"
+				continueLabel={gameState.screen.kind === 'dialogue' ? '다음' : '다음 슬롯으로'}
 				opacity={metrics.dialogueOpacity}
 				bodyScale={metrics.bodyScale}
 				nameScale={metrics.nameScale}
-				on:advance={() => void handleAdvance()}
+				on:advance={() => void handleSceneAdvance()}
 			/>
 		</svelte:fragment>
 	</StageScreen>
@@ -747,8 +988,8 @@
 	<div class="notice danger">{errorMessage}</div>
 {/if}
 
-{#if !errorMessage && infoMessage}
-	<div class="notice">{infoMessage}</div>
+{#if !errorMessage && noticeMessage}
+	<div class="notice">{noticeMessage}</div>
 {/if}
 
 {#if overlayView === 'hub'}
@@ -812,7 +1053,7 @@
 				{#each [...gameState.dialogue_log].reverse() as entry}
 					<article class="log-card">
 						<strong>{entry.speaker}</strong>
-						<small>{entry.day} / {entry.slot}</small>
+						<small>{entry.week}주차 / {entry.day} / {entry.slot}</small>
 						<p>{entry.text}</p>
 					</article>
 				{/each}

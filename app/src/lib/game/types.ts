@@ -48,6 +48,7 @@ export interface CharacterState {
 export interface Appointment {
 	appointment_id: string;
 	character_id: CharacterId;
+	week: number;
 	day: DayId;
 	slot: SlotId;
 	status: AppointmentStatus;
@@ -72,11 +73,13 @@ export interface EventDefinition {
 	body: string;
 	ask_day_affection: number;
 	ask_day_trust: number;
+	scriptLabel: string;
 	next_flags: string[];
 }
 
 export interface DialogueLogEntry {
 	id: string;
+	week: number;
 	day: DayId;
 	slot: SlotId;
 	speaker: string;
@@ -92,6 +95,7 @@ export type UIScreen =
 			kind: 'dialogue';
 			characterId: CharacterId;
 			eventId: string;
+			lineIndex?: number;
 	  }
 	| {
 			kind: 'cancel';
@@ -111,6 +115,7 @@ export type UIScreen =
 	  };
 
 export interface SaveData {
+	current_week: number;
 	current_day: DayId;
 	current_slot: SlotId;
 	money: number;

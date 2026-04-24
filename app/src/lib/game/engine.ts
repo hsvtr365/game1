@@ -21,6 +21,8 @@ import type {
 	SaveData,
 	SlotAction
 } from './types';
+import { getLastScriptWeek, getRenpyScene } from './scripts';
+import type { RenpyScriptLine } from './scripts';
 
 const EXPRESSION_THRESHOLDS = [30, 60, 80];
 const DIRECT_CANCEL_BASE = { affection: 5, trust: 5, methodMult: 0.8 };
@@ -31,6 +33,29 @@ const WEEKEND_PART_TIME = 25;
 const SAME_DAY_CONFLICT = { affection: 14, trust: 14, suspicion: 25 };
 const YANDERE_EXTREME_CHANCE = 95;
 const YANDERE_INTERRUPTION_SUSPICION = 20;
+
+type RenpySayLine = Extract<RenpyScriptLine, { kind: 'say' }>;
+type RenpyShowLine = Extract<RenpyScriptLine, { kind: 'show' }>;
+type RenpyPauseLine = Extract<RenpyScriptLine, { kind: 'pause' }>;
+type RenpyAudioLine = Extract<RenpyScriptLine, { kind: 'audio' }>;
+type RenpyAudioStopLine = Extract<RenpyScriptLine, { kind: 'audioStop' }>;
+type RenpyAudioCommandLine = RenpyAudioLine | RenpyAudioStopLine;
+
+export interface DialogueAudioCommand {
+	index: number;
+	line: RenpyAudioCommandLine;
+}
+
+export interface DialogueScriptState {
+	line: RenpySayLine | null;
+	pause: RenpyPauseLine | null;
+	scene: string | null;
+	show: RenpyShowLine | null;
+	visibleCharacterId: CharacterId | null;
+	transition: string | null;
+	audioCommands: DialogueAudioCommand[];
+	complete: boolean;
+}
 
 function cloneState<T>(value: T): T {
 	return JSON.parse(JSON.stringify(value)) as T;
@@ -86,6 +111,14 @@ function addFlag(state: SaveData, flag: string): void {
 	}
 }
 
+function formatWeekNumber(week: number): string {
+	return String(week).padStart(2, '0');
+}
+
+function resolveEventFlag(state: SaveData, flag: string): string {
+	return flag.replaceAll('{week}', formatWeekNumber(state.current_week));
+}
+
 function markSeenText(state: SaveData, textId: string): void {
 	if (!state.seen_text_ids.includes(textId)) {
 		state.seen_text_ids.push(textId);
@@ -95,6 +128,7 @@ function markSeenText(state: SaveData, textId: string): void {
 function addLog(state: SaveData, speaker: string, text: string, textId: string): void {
 	const entry: DialogueLogEntry = {
 		id: `${textId}_${state.dialogue_log.length + 1}`,
+		week: state.current_week,
 		day: state.current_day,
 		slot: state.current_slot,
 		speaker,
@@ -122,9 +156,87 @@ function getCurrentEvent(state: SaveData, characterId: CharacterId): EventDefini
 			event.character_id === characterId &&
 			event.available_days.includes(state.current_day) &&
 			event.available_slots.includes(state.current_slot) &&
-			event.required_flags.every((flag) => flagExists(state, flag)) &&
-			event.blocked_flags.every((flag) => !flagExists(state, flag))
+			event.required_flags.every((flag) => flagExists(state, resolveEventFlag(state, flag))) &&
+			event.blocked_flags.every((flag) => !flagExists(state, resolveEventFlag(state, flag)))
 	);
+}
+
+function getEventScriptLines(state: SaveData, event: EventDefinition): RenpyScriptLine[] {
+	return getRenpyScene(state.current_week, state.current_day, event.scriptLabel).lines;
+}
+
+function getDialogueLineIndex(state: SaveData): number {
+	if (state.screen.kind !== 'dialogue') return 0;
+	return state.screen.lineIndex ?? 0;
+}
+
+function findNextInteractiveIndex(lines: RenpyScriptLine[], startIndex: number): number {
+	return lines.findIndex((line, index) => index >= startIndex && (line.kind === 'say' || line.kind === 'pause'));
+}
+
+function isDialogueScriptComplete(state: SaveData, event: EventDefinition): boolean {
+	return findNextInteractiveIndex(getEventScriptLines(state, event), getDialogueLineIndex(state)) === -1;
+}
+
+function getScriptSpeakerName(line: RenpySayLine): string {
+	if (line.speaker === 'narrator') return 'Narrator';
+	return CHARACTER_PROFILES[line.speaker].name;
+}
+
+export function getDialogueScriptState(state: SaveData): DialogueScriptState | null {
+	if (state.screen.kind !== 'dialogue') return null;
+
+	const event = getCurrentEvent(state, state.screen.characterId);
+	if (!event) return null;
+	const scriptLines = getEventScriptLines(state, event);
+
+	const currentInteractiveIndex = findNextInteractiveIndex(scriptLines, getDialogueLineIndex(state));
+	const complete = currentInteractiveIndex === -1;
+	const activeLines = scriptLines.slice(0, complete ? scriptLines.length : currentInteractiveIndex + 1);
+	const currentLine = complete ? null : scriptLines[currentInteractiveIndex];
+	const line = currentLine?.kind === 'say' ? currentLine : null;
+	const pause = currentLine?.kind === 'pause' ? currentLine : null;
+	let scene: string | null = null;
+	let show: RenpyShowLine | null = null;
+	let visibleCharacterId: CharacterId | null = null;
+	let transition: string | null = null;
+	const audioCommands: DialogueAudioCommand[] = [];
+
+	for (const [index, scriptLine] of activeLines.entries()) {
+		if (scriptLine.kind === 'scene') {
+			scene = scriptLine.background;
+			transition = scriptLine.transition ?? transition;
+		}
+		if (scriptLine.kind === 'show') {
+			visibleCharacterId = scriptLine.characterId;
+			show = scriptLine;
+			transition = scriptLine.transition ?? transition;
+		}
+		if (scriptLine.kind === 'hide') {
+			if (visibleCharacterId === scriptLine.characterId) {
+				visibleCharacterId = null;
+				show = null;
+			}
+			transition = scriptLine.transition ?? transition;
+		}
+		if (scriptLine.kind === 'with') {
+			transition = scriptLine.transition;
+		}
+		if (scriptLine.kind === 'audio' || scriptLine.kind === 'audioStop') {
+			audioCommands.push({ index, line: scriptLine });
+		}
+	}
+
+	return {
+		line,
+		pause,
+		scene,
+		show,
+		visibleCharacterId,
+		transition,
+		audioCommands,
+		complete
+	};
 }
 
 function getAppointmentsForCharacter(state: SaveData, characterId: CharacterId): Appointment[] {
@@ -136,6 +248,7 @@ function getAppointmentsForCharacter(state: SaveData, characterId: CharacterId):
 function getAppointmentsForSlot(state: SaveData): Appointment[] {
 	return state.active_appointments.filter(
 		(appointment) =>
+			appointment.week === state.current_week &&
 			appointment.day === state.current_day &&
 			appointment.slot === state.current_slot &&
 			appointment.status === 'planned'
@@ -163,7 +276,7 @@ function getTimeMultiplier(daysBeforeCancel: number): number {
 function calculateDaysBeforeCancel(state: SaveData, appointment: Appointment): number {
 	const currentDay = getDayIndex(state.current_day);
 	const appointmentDay = getDayIndex(appointment.day);
-	return Math.max(0, appointmentDay - currentDay);
+	return Math.max(0, (appointment.week - state.current_week) * DAYS.length + appointmentDay - currentDay);
 }
 
 function resolveLoss(
@@ -179,7 +292,7 @@ function resolveLoss(
 function createAppointment(state: SaveData, characterId: CharacterId, eventId: string): Appointment | null {
 	const profile = CHARACTER_PROFILES[characterId];
 	const createdOfferIds = state.active_appointments
-		.filter((appointment) => appointment.character_id === characterId)
+		.filter((appointment) => appointment.character_id === characterId && appointment.week === state.current_week)
 		.map((appointment) => appointment.created_by_event);
 	const offer = profile.weekendOffers.find((item) => !createdOfferIds.includes(item.offerId));
 
@@ -188,8 +301,9 @@ function createAppointment(state: SaveData, characterId: CharacterId, eventId: s
 	}
 
 	const appointment: Appointment = {
-		appointment_id: `${offer.offerId}_${state.active_appointments.length + 1}`,
+		appointment_id: `w${formatWeekNumber(state.current_week)}_${offer.offerId}_${state.active_appointments.length + 1}`,
 		character_id: characterId,
+		week: state.current_week,
 		day: offer.day,
 		slot: offer.slot,
 		status: 'planned',
@@ -204,7 +318,7 @@ function createAppointment(state: SaveData, characterId: CharacterId, eventId: s
 	};
 
 	state.active_appointments.push(appointment);
-	addFlag(state, `appointment_${eventId}_${offer.offerId}`);
+	addFlag(state, `appointment_w${formatWeekNumber(state.current_week)}_${eventId}_${offer.offerId}`);
 
 	return appointment;
 }
@@ -230,6 +344,7 @@ function discoverLie(state: SaveData, appointment: Appointment, reason: string):
 function applySameDayConflict(state: SaveData, metCharacterId: CharacterId): void {
 	const sameDayAppointments = state.active_appointments.filter(
 		(appointment) =>
+			appointment.week === state.current_week &&
 			appointment.day === state.current_day &&
 			appointment.character_id !== metCharacterId &&
 			(appointment.status === 'cancelled' || appointment.status === 'no_show') &&
@@ -253,7 +368,7 @@ function applySameDayConflict(state: SaveData, metCharacterId: CharacterId): voi
 function markInteractionUsed(state: SaveData, characterId: CharacterId, event: EventDefinition): void {
 	getCharacter(state, characterId).interacted_today = true;
 	for (const flag of event.next_flags) {
-		addFlag(state, flag);
+		addFlag(state, resolveEventFlag(state, flag));
 	}
 }
 
@@ -379,21 +494,33 @@ function advanceTime(state: SaveData): SaveData {
 	if (currentSlotIndex < slots.length - 1) {
 		next.current_slot = slots[currentSlotIndex + 1];
 		next.screen = { kind: 'slot' };
-		next.autosave_checkpoint = `${next.current_day}:${next.current_slot}`;
+		next.autosave_checkpoint = `w${formatWeekNumber(next.current_week)}:${next.current_day}:${next.current_slot}`;
 		return next;
 	}
 
 	const currentDayIndex = getDayIndex(next.current_day);
 
 	if (currentDayIndex === DAYS.length - 1) {
-		const ending = calculateEnding(next);
-		next.ending = ending;
-		next.screen = {
-			kind: 'ending',
-			ending,
-			title: ENDING_COPY[ending].title,
-			body: ENDING_COPY[ending].body
-		};
+		if (next.current_week >= getLastScriptWeek()) {
+			const ending = calculateEnding(next);
+			next.ending = ending;
+			next.screen = {
+				kind: 'ending',
+				ending,
+				title: ENDING_COPY[ending].title,
+				body: ENDING_COPY[ending].body
+			};
+			return next;
+		}
+
+		next.current_week += 1;
+		next.current_day = DAYS[0];
+		next.current_slot = DAY_SLOTS[next.current_day][0];
+		for (const character of Object.values(next.characters)) {
+			character.interacted_today = false;
+		}
+		next.screen = { kind: 'slot' };
+		next.autosave_checkpoint = `w${formatWeekNumber(next.current_week)}:${next.current_day}:${next.current_slot}`;
 		return next;
 	}
 
@@ -405,7 +532,7 @@ function advanceTime(state: SaveData): SaveData {
 	}
 
 	next.screen = { kind: 'slot' };
-	next.autosave_checkpoint = `${next.current_day}:${next.current_slot}`;
+	next.autosave_checkpoint = `w${formatWeekNumber(next.current_week)}:${next.current_day}:${next.current_slot}`;
 	return next;
 }
 
@@ -426,6 +553,7 @@ export function createInitialGameState(): SaveData {
 	);
 
 	return {
+		current_week: 1,
 		current_day: 'mon',
 		current_slot: 'lunch',
 		money: 60,
@@ -433,7 +561,7 @@ export function createInitialGameState(): SaveData {
 		cancel_count: 0,
 		flags: [],
 		seen_text_ids: [],
-		autosave_checkpoint: 'mon:lunch',
+		autosave_checkpoint: 'w01:mon:lunch',
 		active_appointments: [],
 		characters,
 		dialogue_log: [],
@@ -445,7 +573,7 @@ export function createInitialGameState(): SaveData {
 }
 
 export function getCurrentMomentLabel(state: SaveData): string {
-	return `${DAY_LABELS[state.current_day]} ${SLOT_LABELS[state.current_slot]}`;
+	return `${state.current_week}주차 ${DAY_LABELS[state.current_day]} ${SLOT_LABELS[state.current_slot]}`;
 }
 
 export function getExpressionLabel(stage: number): string {
@@ -531,9 +659,10 @@ export function enterDialogue(state: SaveData, characterId: CharacterId): SaveDa
 	next.screen = {
 		kind: 'dialogue',
 		characterId,
-		eventId: event.event_id
+		eventId: event.event_id,
+		lineIndex: 0
 	};
-	next.autosave_checkpoint = `${next.current_day}:${next.current_slot}:dialogue:${characterId}`;
+	next.autosave_checkpoint = `w${formatWeekNumber(next.current_week)}:${next.current_day}:${next.current_slot}:dialogue:${characterId}`;
 	return next;
 }
 
@@ -544,6 +673,8 @@ export function getDialogueEvent(state: SaveData): EventDefinition | null {
 
 export function getDialogueChoices(state: SaveData): DialogueChoice[] {
 	if (state.screen.kind !== 'dialogue') return [];
+	const event = getCurrentEvent(state, state.screen.characterId);
+	if (!event || !isDialogueScriptComplete(state, event)) return [];
 
 	const appointmentCount = getAppointmentsForCharacter(state, state.screen.characterId).length;
 
@@ -584,13 +715,14 @@ export function resolveDialogueChoice(state: SaveData, choiceId: DialogueChoiceI
 	const characterId = next.screen.characterId;
 	const event = getCurrentEvent(next, characterId);
 	if (!event) return next;
+	if (!isDialogueScriptComplete(next, event)) return next;
 
 	if (choiceId === 'cancel_appointment') {
 		next.screen = {
 			kind: 'cancel',
 			characterId
 		};
-		next.autosave_checkpoint = `${next.current_day}:${next.current_slot}:cancel:${characterId}`;
+		next.autosave_checkpoint = `w${formatWeekNumber(next.current_week)}:${next.current_day}:${next.current_slot}:cancel:${characterId}`;
 		return next;
 	}
 
@@ -707,8 +839,39 @@ export function goBackToDialogue(state: SaveData): SaveData {
 	next.screen = {
 		kind: 'dialogue',
 		characterId: next.screen.characterId,
-		eventId: event.event_id
+		eventId: event.event_id,
+		lineIndex: 0
 	};
+	return next;
+}
+
+export function advanceDialogueScript(state: SaveData): SaveData {
+	const next = cloneState(state);
+	if (next.screen.kind !== 'dialogue') return next;
+
+	const event = getCurrentEvent(next, next.screen.characterId);
+	if (!event) return next;
+	const scriptLines = getEventScriptLines(next, event);
+
+	const currentInteractiveIndex = findNextInteractiveIndex(scriptLines, getDialogueLineIndex(next));
+	if (currentInteractiveIndex === -1) {
+		next.screen.lineIndex = scriptLines.length;
+		return next;
+	}
+
+	const currentLine = scriptLines[currentInteractiveIndex];
+	if (currentLine.kind === 'say') {
+		addLog(
+			next,
+			getScriptSpeakerName(currentLine),
+			currentLine.text,
+			`script_w${formatWeekNumber(next.current_week)}_${event.event_id}_${currentInteractiveIndex}`
+		);
+	}
+
+	const nextInteractiveIndex = findNextInteractiveIndex(scriptLines, currentInteractiveIndex + 1);
+	next.screen.lineIndex = nextInteractiveIndex === -1 ? scriptLines.length : nextInteractiveIndex;
+	next.autosave_checkpoint = `w${formatWeekNumber(next.current_week)}:${next.current_day}:${next.current_slot}:dialogue:${next.screen.characterId}:line:${next.screen.lineIndex}`;
 	return next;
 }
 
@@ -824,6 +987,7 @@ export function shouldCondenseText(state: SaveData, textId: string): boolean {
 
 export function getDebugSnapshot(state: SaveData) {
 	return {
+		week: state.current_week,
 		day: state.current_day,
 		slot: state.current_slot,
 		money: state.money,

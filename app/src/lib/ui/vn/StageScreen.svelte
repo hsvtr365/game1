@@ -1,18 +1,22 @@
 <script lang="ts">
 	import { createEventDispatcher } from 'svelte';
+	import CharacterSprite from './CharacterSprite.svelte';
+	import type { CharacterAppearance } from './character-assets';
 
 	export let momentLabel = '';
 	export let money = 0;
 	export let pendingAppointments = 0;
 	export let autosaveMessage = '';
 	export let backgroundPath = '';
-	export let standingPath: string | null = null;
+	export let characterAppearance: CharacterAppearance | null = null;
 	export let focusName = '';
 	export let focusExpression = '';
 	export let aspectPolicy: 'contain' | 'cover' | 'letterbox' = 'letterbox';
 	export let uiScale = 1;
 	export let safeAreaPadding = 14;
 	export let helperMessage = '';
+	export let blackout = false;
+	export let transitionName: string | null = null;
 
 	const dispatch = createEventDispatcher();
 </script>
@@ -21,8 +25,10 @@
 	class={`stage-shell ${aspectPolicy}`}
 	style={`--ui-scale:${uiScale}; --safe-area:${safeAreaPadding}px;`}
 >
-	<div class="backdrop-layer">
-		<img src={backgroundPath} alt="" class="background-art" />
+	<div class={`backdrop-layer transition-${transitionName ?? 'none'}`}>
+		{#if !blackout && backgroundPath}
+			<img src={backgroundPath} alt="" class="background-art" />
+		{/if}
 		<div class="backdrop-shade"></div>
 	</div>
 
@@ -42,8 +48,8 @@
 	</header>
 
 	<div class="stage-plate">
-		{#if standingPath}
-			<img src={standingPath} alt={focusName} class="standing-art" />
+		{#if characterAppearance}
+			<CharacterSprite appearance={characterAppearance} />
 			<div class="focus-tag">
 				<strong>{focusName}</strong>
 				<small>{focusExpression}</small>
@@ -84,6 +90,10 @@
 		inset: 0;
 	}
 
+	.backdrop-layer {
+		background: #030304;
+	}
+
 	.background-art {
 		width: 100%;
 		height: 100%;
@@ -107,6 +117,20 @@
 		background:
 			linear-gradient(180deg, rgba(7, 7, 11, 0.8), rgba(7, 7, 11, 0.24) 28%, rgba(7, 7, 11, 0.7)),
 			radial-gradient(circle at center, transparent 0%, rgba(7, 7, 11, 0.18) 65%, rgba(7, 7, 11, 0.6) 100%);
+	}
+
+	.transition-fade .background-art,
+	.transition-dissolve .background-art {
+		animation: backdrop-fade 420ms ease both;
+	}
+
+	@keyframes backdrop-fade {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
 	}
 
 	.hud {
@@ -169,15 +193,6 @@
 		justify-content: center;
 		padding: 1rem 1rem 15rem;
 		min-width: 0;
-	}
-
-	.standing-art {
-		max-height: min(74vh, 980px);
-		max-height: min(74svh, 980px);
-		max-width: min(82vw, 680px);
-		width: auto;
-		object-fit: contain;
-		filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.45));
 	}
 
 	.focus-tag {
